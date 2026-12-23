@@ -203,3 +203,5 @@ Rozkład poleceń `Bash` (47,5 tys. wywołań, 607 transkryptów):
   pracy”, błędy przypisane do właściwego programu, zakresy lat, „Jak wyłączyć” przy nieużywanych MCP, ADR 0005 jako
   proponowany. Reguła `deny` z nazwą serwera sprawdzona na sztucznym serwerze MCP: usuwa jego narzędzia z sesji.
 - 2026-12-23 `[użytkownik]` Polecenie: commit, push i PR.
+- 2026-12-23 `[użytkownik]` Repozytorium na GitHubie publiczne; PR #1 scalony; dodać licencję.
+- 2026-12-23 `[prowadząca, opus]` Licencja MIT: narzędzie jest małe, bez zależności i obcego kodu.

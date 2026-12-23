@@ -48,3 +48,7 @@ python3 -m unittest discover -s tests
 ```
 
 Decyzje: [docs/adr](docs/adr), plan i log: [docs/ai/plan-statystyki-claude.md](docs/ai/plan-statystyki-claude.md).
+
+## Licencja
+
+[MIT](LICENSE)
