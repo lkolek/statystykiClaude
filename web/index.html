@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Statystyki Claude</title>
+    <link rel="stylesheet" href="/style.css">
+    <link rel="icon" href="data:,">
+    <script type="module" src="/app.js"></script>
+</head>
+<body>
+    <header>
+        <h1>Statystyki Claude</h1>
+        <span id="skan"></span>
+        <button id="odswiez" type="button">Odśwież dane</button>
+    </header>
+    <section id="filtry" aria-label="Filtry"></section>
+    <nav id="zakladki" aria-label="Widoki"></nav>
+    <main id="tresc" aria-live="polite"></main>
+    <footer id="stopka"></footer>
+    <dialog id="wywolanie" aria-label="Szczegóły wywołania"></dialog>
+    <div id="podpowiedz" role="tooltip" hidden></div>
+</body>
+</html>
