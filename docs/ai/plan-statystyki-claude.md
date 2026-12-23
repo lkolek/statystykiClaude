@@ -1,6 +1,6 @@
-# statystykiClaude: wstępny plan
+# statystykiClaude: plan i stan prac
 
-Status: wstępny, 2026-12-23. Kodu jeszcze nie ma.
+Status: pierwsza wersja działa, 2026-12-23. Jak uruchomić: [README](../../README.md).
 
 ## Cel
 
@@ -80,7 +80,7 @@ Przed październikiem lista może być niepełna.
 | Wywołanie narzędzia | para `tool_use` i `tool_result` | Serwer MCP z nazwy `mcp__serwer__narzędzie` |
 | Rozmiar wyniku | długość tekstu w `tool_result` | Tokeny szacowane, obrazy liczone osobno |
 | Błąd | `is_error` i początek wyniku | W bazie wzorzec bez ścieżek i liczb |
-| Czas narzędzia | od `tool_use` do `tool_result` | Obejmuje czekanie na człowieka; `call-started` ma tylko około 13% wywołań |
+| Czas narzędzia | od `tool_use` do `tool_result` | Podział na pracę i czekanie: [ADR 0004](../adr/0004-definicje-miar.md) |
 | Czas sesji | `cost-state` | Czas API i narzędzi łącznie na sesję |
 | Koniec kosztu ciągnionego | `compact_boundary` | |
 | MCP dostępne | `deferred_tools_delta`, `api-request-shape` | Drugi dopiero od października |
@@ -88,11 +88,9 @@ Przed październikiem lista może być niepełna.
 
 ### Niesprawdzone
 
-- Jak oddzielić czekanie na człowieka od pracy narzędzia (kandydaci: `permissionDecision`, `AskUserQuestion`,
-  narzędzia czekające na wiadomości).
-- Ile tokenów zajmują obrazy; dokładność przelicznika dla narzędzi innych niż `Bash` i `Read`.
-- Którą wersję `python3` zobaczy polecenie pluginu; próbki szły na 3.12.
-- Szybkość zapisu do SQLite i zapytań na pełnych danych.
+- Ile tokenów zajmują obrazy. Dlatego są tylko liczone w sztukach.
+- Dokładność przelicznika 2,2 znaku na token dla narzędzi innych niż `Bash` i `Read`.
+- Pełne uruchomienie polecenia z zainstalowanego pluginu w aplikacji (patrz „Stan bieżący”).
 
 ## Decyzje
 
@@ -102,6 +100,8 @@ Przed październikiem lista może być niepełna.
 | Plugin z poleceniem `statystyki` | [użytkownik] |
 | Stos technologiczny | [ADR 0001](../adr/0001-stos-technologiczny.md) |
 | Źródło danych | [ADR 0002](../adr/0002-zrodlo-danych.md) |
+| Schemat bazy | [ADR 0003](../adr/0003-schemat-bazy.md) |
+| Definicje miar | [ADR 0004](../adr/0004-definicje-miar.md) |
 
 ### Do potwierdzenia
 
@@ -116,11 +116,9 @@ metadane sesji aplikacji ──────┼─> skaner ─> SQLite ─> serwe
 git remote, PR ────────────────┘                          └─> transkrypt (szczegół po kliknięciu)
 ```
 
-- **Skaner:** przyrostowy, pamięta rozmiar i pozycję każdego pliku. Nieznane typy rekordów i brakujące pola zlicza
+- **Skaner:** czyta tylko pliki nowe i zmienione, ale każdy w całości. Nieznane typy rekordów i brakujące pola zlicza
   i pokazuje w dashboardzie, zamiast przerywać. Format transkryptów jest wewnętrzny i zmienia się między wersjami.
-- **Baza:** poza repozytorium, `~/Library/Application Support/statystykiClaude/`. Tabele wstępnie: `plik`, `sesja`,
-  `repozytorium`, `odpowiedz` (tokeny, model, `effort`, skill), `wywolanie` (narzędzie, znaki, szacowane tokeny, obrazy,
-  czasy, błąd, krotność, wskaźnik do rekordu), `mcp_dostepne`.
+- **Baza:** poza repozytorium, `~/Library/Application Support/statystykiClaude/`. Tabele: `statystyki/baza.py`.
 - **Serwer:** tylko 127.0.0.1, z losowym tokenem w adresie i kontrolą nagłówka `Host`, bo pokazuje treść rozmów.
   Startuje z polecenia i sam się wyłącza po bezczynności.
 - **Plugin:** polecenie odświeża bazę, uruchamia serwer i otwiera dashboard. Tylko na żądanie użytkownika.
@@ -141,11 +139,31 @@ Poza zakresem na razie: koszt w USD, Codex, inne maszyny, czat claude.ai, sesje 
 
 ## Stan bieżący
 
-Repozytorium założone, zasady i plan spisane, stos i źródło danych zaakceptowane. Następna: faza 1.
+Fazy 1–3 zrobione i sprawdzone na prawdziwych danych. Faza 4: plugin ładuje się, `/statystyki` działa też bez
+przedrostka, ale nie jest zainstalowany i nie przeszedł pełnej próby z modelem, bo logowanie `claude` w terminalu
+wygasło. Faza 5 nierozpoczęta.
 
 ## Ustalenia i zmiany w trakcie prac
 
-(brak)
+Decyzje podjęte samodzielnie, łatwe do zmiany:
+
+| Decyzja | Gdzie zmienić |
+|---|---|
+| Baza trzyma całą dostępną historię, a dashboard ma gotowy okres „Od sierpnia” | `OKRESY` w `web/app.js` |
+| Domyślny widok: ten tydzień wobec tej samej części poprzedniego | `zAdresu` w `web/app.js` |
+| Zmiany bez kolorów, bo większe zużycie nie jest samo w sobie złe | `zmiana` w `web/wykresy.js` |
+| Błędy `Bash` grupowane jako „Exit code N · program” | `wzorzec_bledu` w `statystyki/transkrypt.py` |
+| Serwer wyłącza się po 60 minutach bezczynności | `statystyki/serwer.py` |
+
+Poprawki wynikające z prawdziwych danych:
+
+- Sesja aplikacji może mieć kilka transkryptów (po wyczyszczeniu powstaje nowy). Liczone osobno dawały 109 sesji
+  w tygodniu zamiast 47, więc są łączone.
+- 8 wywołań `Bash` „trwało” razem 231 godzin, bo wynik zapisał się dopiero po wznowieniu sesji. Czas powyżej godziny
+  jest teraz niezmierzony (poza `Agent`).
+
+Sprawdzone na 603 transkryptach: pełny skan około 4 s, odświeżenie 2–3 s, zapytania do 0,25 s, baza około 70 MB.
+Sumy po podziale na repozytoria, modele, siłę działania, sesje i dni równają się całości.
 
 ## Log
 
@@ -159,3 +177,7 @@ Repozytorium założone, zasady i plan spisane, stos i źródło danych zaakcept
 - 2026-12-23 `[użytkownik]` Prowadzimy ADR-y, prostsze niż w Reporterze; pierwszy to stos, drugi źródło danych.
 - 2026-12-23 `[prowadząca, opus]` Spisane ADR 0001 i 0002.
 - 2026-12-23 `[użytkownik]` ADR 0002 zaakceptowany.
+- 2026-12-23 `[użytkownik]` Commit i samodzielna implementacja; wątpliwe decyzje podejmować z możliwością zmiany.
+- 2026-12-23 `[prowadząca, opus]` Fazy 1–4 na gałęzi `pierwsza-wersja`: skaner, serwer, dashboard, plugin, 24 testy
+  (Python 3.9 i 3.12), README, ADR 0003 i 0004 jako proponowane.
+- 2026-12-23 `[użytkownik]` ADR 0003 i 0004 zaakceptowane; zgoda na commit i instalację pluginu.

@@ -1,0 +1,5 @@
+{
+    "name": "statystyki-claude",
+    "owner": { "name": "Lukasz Kolek" },
+    "plugins": [{ "name": "statystyki", "source": "./" }]
+}
