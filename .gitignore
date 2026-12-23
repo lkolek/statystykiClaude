@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Dane: baza i prawdziwe transkrypty nie trafiają do repozytorium
+*.db
+*.db-*
+*.sqlite*
+*.jsonl
+# wyjątek: sztuczne transkrypty do testów
+!tests/**/*.jsonl
+
+# System i edytory
+.DS_Store
+.idea/
+*.iml
+.vscode/
+
+# Lokalne ustawienia Claude
+.claude/settings.local.json
+.claude/worktrees/
