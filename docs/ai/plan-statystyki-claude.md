@@ -70,15 +70,38 @@ Pokazujemy osobno: podłączone i nieużywane, wymagające logowania, nieuruchom
 zajmuje w kontekście głównie nazwę, więc kandydatami do wyłączenia są przede wszystkim serwery z dużymi definicjami.
 Przed październikiem lista może być niepełna.
 
+### Skąd która dana
+
+| Dana | Źródło w transkrypcie | Uwagi |
+|---|---|---|
+| Tokeny, model | rekord `assistant`: `message.usage`, `message.model` | Liczymy raz na `message.id` |
+| Siła działania | `effort` | Od lipca |
+| Skill, plugin | `attributionSkill`, `attributionPlugin`, wywołania `Skill` | Pluginy słabo wypełnione |
+| Wywołanie narzędzia | para `tool_use` i `tool_result` | Serwer MCP z nazwy `mcp__serwer__narzędzie` |
+| Rozmiar wyniku | długość tekstu w `tool_result` | Tokeny szacowane, obrazy liczone osobno |
+| Błąd | `is_error` i początek wyniku | W bazie wzorzec bez ścieżek i liczb |
+| Czas narzędzia | od `tool_use` do `tool_result` | Obejmuje czekanie na człowieka; `call-started` ma tylko około 13% wywołań |
+| Czas sesji | `cost-state` | Czas API i narzędzi łącznie na sesję |
+| Koniec kosztu ciągnionego | `compact_boundary` | |
+| MCP dostępne | `deferred_tools_delta`, `api-request-shape` | Drugi dopiero od października |
+| Repozytorium | `cwd` i `git remote`, potem `pr-link` | Razem około 97% rekordów |
+
+### Niesprawdzone
+
+- Jak oddzielić czekanie na człowieka od pracy narzędzia (kandydaci: `permissionDecision`, `AskUserQuestion`,
+  narzędzia czekające na wiadomości).
+- Ile tokenów zajmują obrazy; dokładność przelicznika dla narzędzi innych niż `Bash` i `Read`.
+- Którą wersję `python3` zobaczy polecenie pluginu; próbki szły na 3.12.
+- Szybkość zapisu do SQLite i zapytań na pełnych danych.
+
 ## Decyzje
 
 | Decyzja | Uzasadnienie |
 |---|---|
 | Własne narzędzie | [użytkownik]; gotowe w swoich opisach nie wymieniają `effort`, porównań okresów ani rozmiaru wyników narzędzi MCP |
 | Plugin z poleceniem `statystyki` | [użytkownik] |
-| Python 3 (biblioteka standardowa) na skaner i serwer, SQLite, interfejs w JavaScript bez kroku budowania | [użytkownik]; sprawdzone na próbkach, spójne z `ai-usage` |
-| Lokalny serwer HTTP zamiast jednego pliku HTML | Szczegóły dociągane po kliknięciu; działa w panelu aplikacji i w przeglądarce |
-| Treść wyniku czytana z transkryptu dopiero po kliknięciu | Baza trzyma plik i pozycję rekordu, nie treść. Po skasowaniu transkryptu zostają same liczby |
+| Stos technologiczny | [ADR 0001](../adr/0001-stos-technologiczny.md) |
+| Źródło danych | [ADR 0002](../adr/0002-zrodlo-danych.md) |
 
 ### Do potwierdzenia
 
@@ -118,7 +141,7 @@ Poza zakresem na razie: koszt w USD, Codex, inne maszyny, czat claude.ai, sesje 
 
 ## Stan bieżący
 
-Repozytorium założone, zasady i plan spisane, stos potwierdzony. Następna: faza 1.
+Repozytorium założone, zasady i plan spisane, stos i źródło danych zaakceptowane. Następna: faza 1.
 
 ## Ustalenia i zmiany w trakcie prac
 
@@ -133,3 +156,6 @@ Repozytorium założone, zasady i plan spisane, stos potwierdzony. Następna: fa
 - 2026-12-23 `[użytkownik]` Zgoda na poprawki `CLAUDE.md` i `AGENTS.md`: bez zasad pracy w kilku sesjach, bez
   powtórzeń i zapisów z Reportera, jaśniejsze zasady pytania i pracy na `main`.
 - 2026-12-23 `[użytkownik]` Stos: Python.
+- 2026-12-23 `[użytkownik]` Prowadzimy ADR-y, prostsze niż w Reporterze; pierwszy to stos, drugi źródło danych.
+- 2026-12-23 `[prowadząca, opus]` Spisane ADR 0001 i 0002.
+- 2026-12-23 `[użytkownik]` ADR 0002 zaakceptowany.

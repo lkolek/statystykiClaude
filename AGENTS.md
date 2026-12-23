@@ -1,6 +1,15 @@
 ## Ważne katalogi
 - `docs/` - dokumenty, specyfikacje, także dla agentów AI.
 - `docs/ai/` - plany prac i wyniki analiz. Plan główny: `docs/ai/plan-statystyki-claude.md`.
+- `docs/adr/` - decyzje architektoniczne.
+
+## ADR
+- Decyzje trudne do odwrócenia (stos, źródło danych, schemat bazy, definicje miar) zapisuj jako
+  `docs/adr/NNNN-nazwa.md`.
+- Krótko, do pół ekranu: status, kontekst w paru zdaniach, decyzja, dlaczego, odrzucone opcje po jednym zdaniu.
+  Szczegóły idą do planu.
+- Status „proponowane” do czasu akceptacji użytkownika. Zmiana przyjętej decyzji to nowy ADR, a stary dostaje
+  status „zastąpione” z odsyłaczem.
 
 ## Dane i prywatność
 - Transkrypty Claude (`~/.claude/projects`) tylko czytamy. Nigdy ich nie zmieniamy ani nie kasujemy.
