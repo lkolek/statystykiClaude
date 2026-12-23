@@ -12,8 +12,8 @@ Najważniejsze są trzy rzeczy: **drill-down**, **dowolne przedziały czasu** i 
 
 ## Wymagania
 
-1. Przedziały: dziś, tydzień, miesiąc, dowolny zakres dat; porównanie z poprzednim albo wskazanym okresem.
-   Niepełny bieżący tydzień lub miesiąc porównujemy z tą samą częścią poprzedniego.
+1. Przedziały: dziś, tydzień, miesiąc, rok, od początku, dowolny zakres dat; porównanie z poprzednim albo wskazanym okresem.
+   Niepełny bieżący tydzień, miesiąc lub rok porównujemy z tą samą częścią poprzedniego.
 2. Zawężanie: repozytorium, model, `effort`, serwer MCP, narzędzie, skill. Filtry łączą się i działają na każdym
    poziomie drill-downu. Stan widoku jest w adresie URL, żeby dało się do niego wrócić.
 3. Widok główny: tylko podsumowanie i ranking. Szczegóły dopiero po kliknięciu.
@@ -26,7 +26,7 @@ Najważniejsze są trzy rzeczy: **drill-down**, **dowolne przedziały czasu** i 
 7. Czasy: praca modelu, praca narzędzi i oczekiwanie na człowieka jako osobne wartości.
 8. Zero obciążenia Claude w pracy: brak hooków i procesów w tle, działanie tylko na żądanie.
 
-Retrospekcja od sierpnia 2026.
+Retrospekcja od najstarszych zachowanych danych; sprzed sierpnia 2026 są niepełne.
 
 ## Ustalenia z próbek (2026-12-23)
 
@@ -102,6 +102,7 @@ Przed październikiem lista może być niepełna.
 | Źródło danych | [ADR 0002](../adr/0002-zrodlo-danych.md) |
 | Schemat bazy | [ADR 0003](../adr/0003-schemat-bazy.md) |
 | Definicje miar | [ADR 0004](../adr/0004-definicje-miar.md) |
+| Rozkład poleceń powłoki na kroki | [ADR 0005](../adr/0005-rozklad-polecen-powloki.md), proponowane |
 
 ### Do potwierdzenia
 
@@ -139,9 +140,12 @@ Poza zakresem na razie: koszt w USD, Codex, inne maszyny, czat claude.ai, sesje 
 
 ## Stan bieżący
 
-Fazy 1–3 zrobione i sprawdzone na prawdziwych danych. Faza 4: plugin ładuje się, `/statystyki` działa też bez
-przedrostka, ale nie jest zainstalowany i nie przeszedł pełnej próby z modelem, bo logowanie `claude` w terminalu
-wygasło. Faza 5 nierozpoczęta.
+Fazy 1–3 zrobione i sprawdzone na prawdziwych danych. Faza 4: plugin zainstalowany z tego katalogu, `/statystyki`
+działa też bez przedrostka. Brakuje pełnej próby z modelem, bo logowanie `claude` w terminalu wygasło; wystarczy
+użyć polecenia w nowej sesji aplikacji. Faza 5 nierozpoczęta.
+
+Rozkład poleceń powłoki, zakresy lat i podpowiedzi wyłączania MCP są zrobione i sprawdzone.
+ADR 0005 czeka na akceptację.
 
 ## Ustalenia i zmiany w trakcie prac
 
@@ -149,10 +153,11 @@ Decyzje podjęte samodzielnie, łatwe do zmiany:
 
 | Decyzja | Gdzie zmienić |
 |---|---|
-| Baza trzyma całą dostępną historię, a dashboard ma gotowy okres „Od sierpnia” | `OKRESY` w `web/app.js` |
 | Domyślny widok: ten tydzień wobec tej samej części poprzedniego | `zAdresu` w `web/app.js` |
 | Zmiany bez kolorów, bo większe zużycie nie jest samo w sobie złe | `zmiana` w `web/wykresy.js` |
-| Błędy `Bash` grupowane jako „Exit code N · program” | `wzorzec_bledu` w `statystyki/transkrypt.py` |
+| Błędy `Bash` grupowane jako „Exit code N · program” | `_winny` w `statystyki/powloka.py` |
+| Podział programów na rodzaje pracy | `RODZAJE` w `statystyki/powloka.py` |
+| Dashboard pokazuje regułę wyłączającą MCP, ale sam nie zmienia ustawień Claude | `pokazWylaczanie` w `web/app.js` |
 | Serwer wyłącza się po 60 minutach bezczynności | `statystyki/serwer.py` |
 
 Poprawki wynikające z prawdziwych danych:
@@ -164,6 +169,16 @@ Poprawki wynikające z prawdziwych danych:
 
 Sprawdzone na 603 transkryptach: pełny skan około 4 s, odświeżenie 2–3 s, zapytania do 0,25 s, baza około 70 MB.
 Sumy po podziale na repozytoria, modele, siłę działania, sesje i dni równają się całości.
+
+Rozkład poleceń `Bash` (47,5 tys. wywołań, 607 transkryptów):
+
+- Jednemu programowi da się przypisać 37% tokenów wyników i 49% kosztu ciągnionego, jednemu rodzajowi pracy 44% i 56%.
+- Z 935 błędów 644 mają wskazany program, 76 jest niejasnych, 126 to polecenia, których Claude Code nie uruchomił,
+  a 89 nie ma kodu wyjścia (odmowy, limity).
+- Losową próbkę 18 poleceń obejrzano ręcznie; znaleziony błąd (komunikat o pracy w tle liczony jako wynik programu)
+  poprawiono.
+- Baza urosła z około 75 do 115 MB, pełny skan z 4 do 6–7 s. Zestawienie programów za cały okres zajmuje 0,8 s, reszta
+  nowych zapytań do 0,3 s. Migracja nie zmieniła wcześniejszych sum.
 
 ## Log
 
@@ -181,3 +196,10 @@ Sumy po podziale na repozytoria, modele, siłę działania, sesje i dni równaj�
 - 2026-12-23 `[prowadząca, opus]` Fazy 1–4 na gałęzi `pierwsza-wersja`: skaner, serwer, dashboard, plugin, 24 testy
   (Python 3.9 i 3.12), README, ADR 0003 i 0004 jako proponowane.
 - 2026-12-23 `[użytkownik]` ADR 0003 i 0004 zaakceptowane; zgoda na commit i instalację pluginu.
+- 2026-12-23 `[prowadząca, opus]` Commit pierwszej wersji i instalacja pluginu z lokalnego katalogu.
+- 2026-12-23 `[użytkownik]` Pełny rozkład poleceń `Bash`; zakresy „Ten rok”, „Poprzedni rok” i „Od początku” zamiast „Od
+  sierpnia”; ułatwić wyłączanie nieużywanych MCP.
+- 2026-12-23 `[prowadząca, opus]` Rozbiór poleceń na kroki (schemat bazy 2 z migracją), panele „Programy” i „Rodzaj
+  pracy”, błędy przypisane do właściwego programu, zakresy lat, „Jak wyłączyć” przy nieużywanych MCP, ADR 0005 jako
+  proponowany. Reguła `deny` z nazwą serwera sprawdzona na sztucznym serwerze MCP: usuwa jego narzędzia z sesji.
+- 2026-12-23 `[użytkownik]` Polecenie: commit, push i PR.

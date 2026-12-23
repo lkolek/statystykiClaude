@@ -10,7 +10,9 @@ from skaner import ZNAKI_NA_TOKEN
 
 WSPOLNE = ("repo", "model", "effort", "skill", "sesja")
 # Pola samego wywołania. W odniesieniu do odpowiedzi znaczą: „odpowiedzi, które wykonały takie wywołanie”.
-WYWOLANIA = ("serwer", "narzedzie", "szczegol", "wzorzec", "blad")
+WYWOLANIA = ("serwer", "narzedzie", "szczegol", "wzorzec", "blad", "program", "rodzaj")
+# Te są polami kroków polecenia; filtr wybiera wywołania, które zawierają taki krok.
+KROKOWE = ("program", "rodzaj")
 WYMIARY = (*WSPOLNE, "dzien", "serwer", "narzedzie", "szczegol", "wzorzec")
 SORTOWANIA = ("tokeny", "ciagniony", "czas_ms", "czeka_ms", "ts", "obrazy")
 LIMIT_TRESCI = 200_000
@@ -32,7 +34,8 @@ class Filtr:
         for nazwa in nazwy:
             wybrane = self.pola.get(nazwa)
             if wybrane:
-                czesci.append(f"{nazwa} IN ({','.join('?' * len(wybrane))})")
+                warunek = f"{nazwa} IN ({','.join('?' * len(wybrane))})"
+                czesci.append(f"id IN (SELECT w_id FROM k WHERE {warunek})" if nazwa in KROKOWE else warunek)
                 wartosci += wybrane
         return czesci, wartosci
 
@@ -128,6 +131,39 @@ def grupy(db, wymiar: str, filtr: Filtr, poprzedni: Filtr | None = None) -> list
             wiersz["przed"] = przed.get(klucz, {})
         wynik.append(wiersz)
     return wynik
+
+
+def _kroki(db, wymiar: str, filtr: Filtr) -> dict[str, dict]:
+    war, par = filtr.dla_wywolan()
+    miara = {"program": "programu", "rodzaj": "rodzaju"}[wymiar]
+    dodatkowy = ""
+    if wymiar == "program" and filtr.pola.get("rodzaj"):
+        # Po wejściu w rodzaj pracy pokazujemy jego programy, a nie wszystko, co było w tych samych poleceniach.
+        dodatkowy = f"AND rodzaj IN ({','.join('?' * len(filtr.pola['rodzaj']))})"
+        par = [*par, *filtr.pola["rodzaj"]]
+    return {w["klucz"]: _slownik(w) for w in db.execute(f"""
+        SELECT klucz, COUNT(*) wywolania, SUM(ile) uzycia, COUNT(DISTINCT sesja) sesje_w, SUM(tok) tokeny,
+               SUM(ciag) ciagniony, SUM(tokeny) tokeny_maks, SUM(ciagniony) ciagniony_maks, SUM(bledy) bledy,
+               MAX(ts) ostatnio
+        FROM (SELECT {wymiar} klucz, sesja, ts, tokeny, ciagniony, SUM(ile) ile, SUM(tok_{miara}) tok,
+                     SUM(ciag_{miara}) ciag, SUM(k_blad) bledy
+              FROM (SELECT id, sesja, ts, tokeny, ciagniony FROM w WHERE {war}) JOIN k ON w_id = id
+              WHERE {wymiar} IS NOT NULL {dodatkowy} GROUP BY klucz, id)
+        GROUP BY klucz""", par)}
+
+
+def kroki(db, wymiar: str, filtr: Filtr, poprzedni: Filtr | None = None) -> list[dict]:
+    """Programy albo rodzaje pracy z poleceń powłoki.
+
+    `tokeny` i `ciagniony` obejmują tylko wyniki przypisane jednoznacznie, a `*_maks` całe wyniki wywołań, w których krok
+    wystąpił. Jedno wywołanie liczy się przy każdym swoim programie, więc wierszy nie wolno sumować.
+    """
+    if wymiar not in KROKOWE:
+        raise ValueError(f"nieznany wymiar: {wymiar}")
+    teraz = _kroki(db, wymiar, filtr)
+    przed = _kroki(db, wymiar, poprzedni) if poprzedni else {}
+    return [{"klucz": n, "nazwa": n, **teraz.get(n, {}), **({"przed": przed.get(n, {})} if poprzedni else {})}
+            for n in teraz.keys() | przed.keys()]
 
 
 def wywolania(db, filtr: Filtr, sort: str, limit: int) -> list[dict]:

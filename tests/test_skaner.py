@@ -130,6 +130,33 @@ class SkanerTest(unittest.TestCase):
         self.assertEqual(self.pytaj("SELECT id, czas_ms, tokeny FROM w ORDER BY id"),
                          [("t1", None, 1), ("t2", 5_000_000, 1)])
 
+    def test_kroki_polecenia(self):
+        Transkrypt("s1").odpowiedz(1, "m1", [("t1", "Bash", {"command": "cd /x && git log | head"}),
+                                             ("t2", "Bash", {"command": "cat a; ls b"}),
+                                             ("t3", "Bash", {"command": "make"})]) \
+            .wynik(2, "t1", "x" * 220).wynik(3, "t2", "Exit code 1\n" + "x" * 208, blad=True) \
+            .odpowiedz(4, "m2").odpowiedz(5, "m3").zapisz(self.zrodlo, 1000)
+        self.skanuj()
+        self.assertEqual(self.pytaj("SELECT w_id, program, rodzaj, tok_programu, ciag_programu, k_blad FROM k ORDER BY 1, nr"),
+                         [("t1", "git log", "git i GitHub", 100, 200, 0), ("t1", "head", None, 0, 0, 0),
+                          ("t2", "cat", "czytanie plików", 0, 0, 0), ("t2", "ls", "szukanie", 0, 0, 1),
+                          ("t3", "make", "budowanie i testy", 0, 0, 0)])
+        self.assertEqual(self.pytaj("SELECT szczegol, wzorzec FROM w ORDER BY id"),
+                         [("git log", None), ("cat, ls", "Exit code 1 · ls"), ("make", None)])
+
+    def test_baza_w_starszej_wersji_jest_uzupelniana(self):
+        plik = Transkrypt("s1").odpowiedz(1, "m1", [("t1", "Bash", {"command": "ls"})], wyj=5).zapisz(self.zrodlo, 1000)
+        Transkrypt("s2").odpowiedz(1, "n1", [("u1", "Bash", {"command": "ls"})], wyj=7).zapisz(self.zrodlo, 2000)
+        self.skanuj()
+        plik.unlink()
+        self.skanuj()
+        db = sqlite3.connect(self.baza)
+        db.executescript("DROP TABLE krok; DROP TABLE k; PRAGMA user_version=1;")
+        db.close()
+        self.assertEqual(self.skanuj()["zmienione"], 1)
+        self.assertEqual(self.pytaj("SELECT w_id, program FROM k"), [("u1", "ls")])
+        self.assertEqual(self.pytaj("SELECT SUM(wyj) FROM o"), [(12,)])
+
     def test_dostepne_mcp(self):
         Transkrypt("s1").odpowiedz(1, "m1") \
             .rekord(type="attachment", attachment={"type": "deferred_tools_delta",
@@ -147,21 +174,13 @@ class SkanerTest(unittest.TestCase):
 
 
 class NazwyTest(unittest.TestCase):
-    def test_program(self):
-        for polecenie, nazwa in {
-            "cd /x/y && git log --oneline": "git log", "TOKEN=abc curl -s https://a.b": "curl",
-            'cd "/a b" ; ./gradlew check': "gradlew check", "/usr/bin/python3 -c 'x'": "python3",
-            "$(tajne)": "(inne)", "": "(puste)", "# opis\nls -la": "ls", "timeout 30 npm test": "npm test",
-        }.items():
-            self.assertEqual(transkrypt.program(polecenie), nazwa, polecenie)
-
     def test_wzorzec_bledu_nie_zawiera_tresci(self):
-        self.assertEqual(transkrypt.wzorzec_bledu("Bash", "git log", "Exit code 128\nfatal: sekret"),
+        self.assertEqual(transkrypt.wzorzec_bledu("Exit code 128\nfatal: sekret", "git log"),
                          "Exit code 128 · git log")
         self.assertEqual(
-            transkrypt.wzorzec_bledu("x", None, "Nie ma pliku '/a/b.txt' w https://adres.pl/t?k=1 (próba 12)"),
+            transkrypt.wzorzec_bledu("Nie ma pliku '/a/b.txt' w https://adres.pl/t?k=1 (próba 12)"),
             "Nie ma pliku <…> w <adres> (próba #)")
-        self.assertEqual(transkrypt.wzorzec_bledu("Read", ".md", "EPERM: open /Users/ktos/tajne.md"),
+        self.assertEqual(transkrypt.wzorzec_bledu("EPERM: open /Users/ktos/tajne.md"),
                          "EPERM: open <ścieżka>")
 
 

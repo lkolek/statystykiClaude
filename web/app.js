@@ -10,20 +10,23 @@ const WIDOKI = {
 };
 const OKRESY = {
     dzis: 'Dziś', tydzien: 'Ten tydzień', '7dni': 'Ostatnie 7 dni', 'tydzien-1': 'Poprzedni tydzień',
-    miesiac: 'Ten miesiąc', '30dni': 'Ostatnie 30 dni', 'miesiac-1': 'Poprzedni miesiąc', sierpien: 'Od sierpnia',
+    miesiac: 'Ten miesiąc', '30dni': 'Ostatnie 30 dni', 'miesiac-1': 'Poprzedni miesiąc', rok: 'Ten rok',
+    'rok-1': 'Poprzedni rok', poczatek: 'Od początku',
     wlasny: 'Własny zakres…',
 };
 const POROWNANIA = { poprzedni: 'Poprzedni okres', brak: 'Bez porównania', wskazany: 'Wskazany okres…' };
 const FILTRY = {
     repo: 'Repozytorium', model: 'Model', effort: 'Siła działania', serwer: 'Serwer MCP', narzedzie: 'Narzędzie',
-    skill: 'Skill', szczegol: 'Dotyczy', sesja: 'Sesja', wzorzec: 'Błąd',
+    skill: 'Skill', szczegol: 'Dotyczy', rodzaj: 'Rodzaj pracy', program: 'Program', sesja: 'Sesja', wzorzec: 'Błąd',
 };
 const W_LISTACH = ['repo', 'model', 'effort', 'serwer', 'narzedzie', 'skill'];
-const POCZATEK_DANYCH = new Date(2026, 7, 1);
+// Wcześniejsze transkrypty Claude Code w większości już skasował.
+const PELNE_DANE_OD = new Date(2026, 7, 1);
 
 let stan = zAdresu();
 let listy = {};
 let etykietySesji = {};
+let najstarszeDane = null;
 let numerRysowania = 0;
 
 function zAdresu() {
@@ -43,7 +46,7 @@ function przejdz({ filtry = {}, ...reszta }) {
     // Niższy poziom drill-downu traci sens po zmianie wyższego.
     if ('serwer' in filtry && !('narzedzie' in filtry)) nowe.narzedzie = null;
     if ('serwer' in filtry || 'narzedzie' in filtry) {
-        for (const f of ['szczegol', 'wzorzec']) if (!(f in filtry)) nowe[f] = null;
+        for (const f of ['szczegol', 'wzorzec', 'program', 'rodzaj']) if (!(f in filtry)) nowe[f] = null;
     }
     stan = { ...stan, ...reszta, filtry: Object.fromEntries(Object.entries(nowe).filter(([, v]) => v != null)) };
     const p = new URLSearchParams();
@@ -66,6 +69,7 @@ function okresy() {
     const pierwszy = new Date(dzis.getFullYear(), dzis.getMonth(), 1);
     const wczesniej = przesun(pierwszy, 0, -1);
     const tenSamMoment = new Date(Math.min(pierwszy, wczesniej.getTime() + (teraz - pierwszy)));
+    const [nowyRok, zeszlyRok] = [new Date(dzis.getFullYear(), 0, 1), new Date(dzis.getFullYear() - 1, 0, 1)];
     let [od, doo, pod, pdo] = {
         dzis: () => [dzis, teraz, przesun(dzis, -1), przesun(teraz, -1)],
         tydzien: () => [poniedzialek, teraz, przesun(poniedzialek, -7), przesun(teraz, -7)],
@@ -74,7 +78,9 @@ function okresy() {
         miesiac: () => [pierwszy, teraz, wczesniej, tenSamMoment],
         '30dni': () => [przesun(dzis, -29), teraz, przesun(dzis, -59), przesun(teraz, -30)],
         'miesiac-1': () => [wczesniej, pierwszy, przesun(pierwszy, 0, -2), wczesniej],
-        sierpien: () => [POCZATEK_DANYCH, teraz, null, null],
+        rok: () => [nowyRok, teraz, zeszlyRok, przesun(teraz, 0, -12)],
+        'rok-1': () => [zeszlyRok, nowyRok, new Date(dzis.getFullYear() - 2, 0, 1), zeszlyRok],
+        poczatek: () => [najstarszeDane ?? PELNE_DANE_OD, teraz, null, null],
         wlasny: () => {
             const a = zPola(stan.od) || przesun(dzis, -6);
             const b = przesun(zPola(stan.do) || dzis, 1);
@@ -91,7 +97,10 @@ function okresy() {
     return { od, do: doo, pod, pdo };
 }
 
-const dzienTekst = (d) => d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short' });
+/** Rok dopisujemy tylko wtedy, gdy nie jest bieżący. */
+const dzienTekst = (d) => d.toLocaleDateString('pl-PL', {
+    day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
+});
 const kluczDnia = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 // ---------------------------------------------------------------- dane
@@ -132,6 +141,8 @@ const K = {
     czas_narzedzi: { nazwa: 'Praca narzędzi', format: czas, opis: 'Suma czasów wywołań, bez czekania na człowieka i bez wywołań dłuższych niż godzina (zwykle zamknięta sesja); równoległe liczą się osobno' },
     czeka: { nazwa: 'Czekanie', format: czas, opis: 'Czekanie na człowieka: pytania, zgody udzielane ręcznie i narzędzia czekające na wiadomość' },
     ostatnio: { nazwa: 'Ostatnio', format: data },
+    uzycia: { nazwa: 'Użycia', format: liczba, opis: 'Jedno polecenie może uruchomić ten sam program kilka razy' },
+    ciagniony_maks: { nazwa: 'Koszt najwyżej', format: liczba, opis: 'Koszt ciągniony całych wyników poleceń, w których to wystąpiło, także razem z innymi krokami' },
 };
 const kol = (...klucze) => klucze.map((k) => ({ klucz: k, ...K[k] }));
 
@@ -211,8 +222,10 @@ function okruszki() {
     const dodaj = (tekst, filtry) => czesci.push(el('button', { type: 'button', onclick: () => przejdz({ filtry }) }, tekst), '›');
     if (f.serwer != null || f.narzedzie) dodaj('Wszystkie serwery', { serwer: null, narzedzie: null });
     if (f.narzedzie && f.serwer != null) dodaj(nazwaSerwera(f.serwer), { narzedzie: null });
-    if (f.narzedzie && f.szczegol) dodaj(f.narzedzie, { szczegol: null, wzorzec: null });
-    czesci.push(el('strong', {}, f.szczegol || f.narzedzie || (f.serwer != null ? nazwaSerwera(f.serwer) : 'Narzędzia wbudowane i serwery MCP')));
+    const glebiej = f.program || f.rodzaj || f.szczegol;
+    if (f.narzedzie && glebiej) dodaj(f.narzedzie, { szczegol: null, wzorzec: null, program: null, rodzaj: null });
+    if (f.program && f.rodzaj) dodaj(f.rodzaj, { program: null, wzorzec: null });
+    czesci.push(el('strong', {}, glebiej || f.narzedzie || (f.serwer != null ? nazwaSerwera(f.serwer) : 'Narzędzia wbudowane i serwery MCP')));
     return el('div', { class: 'okruszki' }, czesci);
 }
 
@@ -228,14 +241,42 @@ async function narzedzia() {
     }))];
 }
 
+// Narzędzia uruchamiające polecenia powłoki; serwer rozkłada je na kroki.
+const Z_POLECENIEM = ['Bash', 'Monitor', 'execute_terminal_command', 'run_in_terminal'];
+
+async function kroki(wymiar, calosc) {
+    const wiersze = await api('kroki', { wymiar });
+    const pewne = wiersze.reduce((a, w) => a + (w.ciagniony || 0), 0);
+    const udzial = calosc ? Math.round(pewne / calosc * 100) : 0;
+    const doCzego = wymiar === 'program' ? 'jednego programu' : 'jednego rodzaju pracy';
+    const kolumny = kol('wywolania', 'uzycia', 'ciagniony', 'ciagniony_maks', 'bledy', 'sesje_w', 'ostatnio').map((k) => ({
+        ...k,
+        ...(k.klucz === 'sesje_w' && K.sesje),
+        ...(k.klucz === 'ciagniony' && { nazwa: 'Koszt pewny', opis: `Koszt ciągniony wyników, które na pewno pochodzą z ${doCzego}` }),
+    }));
+    return [
+        el('p', { class: 'opis' }, `Polecenie ma jeden wspólny wynik. Do ${doCzego} da się przypisać ${udzial}% kosztu ciągnionego, `
+            + 'a reszta to wyniki kilku kroków naraz. Wywołanie liczy się w każdym wierszu, którego dotyczy, więc wierszy nie należy sumować. '
+            + 'Drobiazgi takie jak cd i echo są pominięte.'),
+        tabela(wiersze, wymiar === 'program' ? kolumny : kolumny.filter((k) => k.klucz !== 'uzycia'), {
+            glowna: 'wywolania', nazwa: FILTRY[wymiar], limit: 25,
+            klik: (w) => przejdz({ panel: wymiar === 'program' ? 'najwieksze' : 'programy', filtry: { [wymiar]: w.klucz } }),
+        }),
+    ];
+}
+
 /** Najniższy poziom: jedno narzędzie. Szczegóły pobieramy dopiero po wybraniu panelu. */
 async function narzedzie() {
     const PANELE = {
         najwieksze: 'Największe wyniki', ciagniete: 'Najdłużej ciągnięte', bledy: 'Najczęstsze błędy', najdluzsze: 'Najdłużej trwające',
-        podzial: 'Czego dotyczyły', sesje: 'Sesje',
+        programy: 'Programy', rodzaje: 'Rodzaj pracy', podzial: 'Czego dotyczyły', sesje: 'Sesje',
     };
-    const maPodzial = ['Bash', 'Read', 'Edit', 'Write', 'Skill', 'Agent'].includes(stan.filtry.narzedzie);
+    const maPodzial = ['Read', 'Edit', 'Write', 'Skill', 'Agent'].includes(stan.filtry.narzedzie);
     if (!maPodzial) delete PANELE.podzial;
+    if (!Z_POLECENIEM.includes(stan.filtry.narzedzie)) {
+        delete PANELE.programy;
+        delete PANELE.rodzaje;
+    }
     const panel = stan.panel in PANELE ? stan.panel : 'najwieksze';
     const suma = await api('podsumowanie');
     const pola = ['wywolania', 'bledy', 'tokeny', 'ciagniony', 'obrazy', 'czas_narzedzi', 'czeka'];
@@ -245,8 +286,13 @@ async function narzedzie() {
     let tresc;
     if (panel === 'bledy' && !stan.filtry.wzorzec) {
         const w = await api('grupy', { wymiar: 'wzorzec', blad: 1 });
+        const opis = Z_POLECENIEM.includes(stan.filtry.narzedzie) && el('p', { class: 'opis' },
+            'Po kodzie wyjścia stoi program, który go zwrócił. „(niejasne)” znaczy, że mógł to być jeden z kilku, a „(nie uruchomiono)”, że Claude Code odmówił wykonania polecenia.');
         tresc = tabela(w, kol('bledy', 'sesje_w', 'ostatnio').map((k) => (k.klucz === 'sesje_w' ? { ...k, ...K.sesje } : k)),
             { glowna: 'bledy', nazwa: 'Wzorzec błędu', limit: 25, klik: (x) => przejdz({ filtry: { wzorzec: x.klucz } }) });
+        if (opis) tresc = [opis, tresc];
+    } else if (panel === 'programy' || panel === 'rodzaje') {
+        tresc = await kroki(panel === 'programy' ? 'program' : 'rodzaj', suma.teraz.ciagniony);
     } else if (panel === 'podzial') {
         tresc = tabela(await grupy('szczegol'), kol('ciagniony', 'wywolania', 'tokeny', 'bledy', 'mediana', 'p95'), {
             glowna: 'ciagniony', nazwa: 'Dotyczy', limit: 25, klik: (x) => przejdz({ panel: 'najwieksze', filtry: { szczegol: x.klucz } }) });
@@ -263,7 +309,7 @@ async function narzedzie() {
             suma.przed && el('div', { class: 'zmiana' }, zmiana(suma.teraz[k], suma.przed[k]))))),
         przyciski,
         stan.filtry.wzorzec && el('p', { class: 'opis' }, `Błędy według wzorca: ${stan.filtry.wzorzec}`),
-        tresc)];
+        ...[tresc].flat())];
 }
 
 function listaWywolan(wiersze, sort) {
@@ -359,6 +405,38 @@ async function skille() {
     ];
 }
 
+/** Pokazuje, jak wyłączyć serwery MCP. Ustawień Claude dashboard sam nie zmienia. */
+function pokazWylaczanie(serwery) {
+    const okno = $('wywolanie');
+    const reguly = JSON.stringify({ permissions: { deny: serwery.map((s) => `mcp__${s.klucz}`) } }, null, 4);
+    const kopiuj = el('button', { type: 'button', onclick: async () => {
+        try {
+            await navigator.clipboard.writeText(reguly);
+            kopiuj.textContent = 'Skopiowane';
+        } catch {
+            getSelection().selectAllChildren(tresc);
+            kopiuj.textContent = 'Zaznaczone, skopiuj z klawiatury';
+        }
+    } }, 'Kopiuj');
+    const tresc = el('pre', {}, reguly);
+    const jeden = serwery.length === 1 && serwery[0];
+    const inaczej = jeden && (
+        jeden.klucz === 'Claude_Code_iOS_Simulator' ? 'Prościej: w ustawieniach aplikacji, na stronie Code (w niektórych wersjach Claude Code), wyłącz „iOS Simulator”.'
+            : jeden.klucz.startsWith('plugin_') ? `Serwer należy do pluginu „${jeden.klucz.slice(7).split('_')[0]}”. Jeśli nie używasz całego pluginu, możesz wyłączyć go w ustawieniach pluginów.`
+                : /^[0-9a-f-]{36}$/.test(jeden.klucz) ? 'To konektor z Twojego konta. Możesz też wyłączyć go w menu „+” przy polu wiadomości albo odłączyć w ustawieniach konektorów.'
+                    : 'Jeśli ten serwer był dodany ręcznie, można go też usunąć z konfiguracji. Wbudowany w aplikację wyłączysz regułą.');
+    okno.replaceChildren(
+        el('div', { class: 'naglowek' }, el('h2', {}, jeden ? `Jak wyłączyć ${jeden.nazwa}` : `Jak wyłączyć nieużywane serwery (${serwery.length})`),
+            el('button', { type: 'button', onclick: () => okno.close() }, 'Zamknij')),
+        ...[
+            inaczej && el('p', {}, inaczej),
+            el('p', {}, 'Reguła w pliku ~/.claude/settings.json usuwa narzędzia serwera z kontekstu od następnej sesji. Jeśli plik ma już sekcję permissions.deny, dopisz do niej same nazwy. Usunięcie wpisu przywraca serwer.'),
+            !jeden && el('p', {}, 'Usuń z listy serwery, z których chcesz jeszcze korzystać. Nazwy ccd_… to funkcje samej aplikacji, na przykład okna i pasek boczny.'),
+            tresc, el('p', {}, kopiuj),
+        ].filter(Boolean));
+    okno.showModal();
+}
+
 async function dostepnosc() {
     const wiersze = await api('mcp');
     const kolumny = [
@@ -372,14 +450,18 @@ async function dostepnosc() {
         { klucz: 'wywolania', nazwa: 'Wywołania', format: liczba },
         { klucz: 'ostatnio', nazwa: 'Ostatnie użycie', format: data, opis: 'Kiedykolwiek, także poza wybranym okresem' },
     ];
-    const czesc = (tytul, opis, lista) => karta(`${tytul} (${lista.length})`, opis, tabela(lista, kolumny, {
+    const wylacz = { klucz: 'wylacz', nazwa: '', wartosc: () => 0, pokaz: (w) => el('button', { type: 'button', onclick: () => pokazWylaczanie([w]) }, 'Jak wyłączyć') };
+    const bezZer = kolumny.filter((k) => !['stan', 'sesje_uzyte', 'narzedzia_uzyte', 'wywolania'].includes(k.klucz));
+    const czesc = (tytul, opis, lista, wybrane = kolumny) => karta(`${tytul} (${lista.length})`, opis, tabela(lista, wybrane, {
         glowna: 'def_ciagniony', nazwa: 'Serwer', klik: (w) => przejdz({ widok: 'narzedzia', filtry: { serwer: w.klucz } }) }));
     const wg = (...stany) => wiersze.filter((w) => stany.includes(w.stan));
+    const nieuzywane = wg('nieużywany').sort((a, b) => b.def_ciagniony - a.def_ciagniony);
     return [
-        czesc('Podłączone, ale nieużywane', 'Kandydaci do wyłączenia. Najwięcej zyskasz na serwerach z dużym kosztem definicji; narzędzia ładowane na żądanie zajmują w kontekście głównie nazwę.', wg('nieużywany')),
+        czesc('Podłączone, ale nieużywane', 'Kandydaci do wyłączenia. Najwięcej zyskasz na serwerach z dużym kosztem definicji; narzędzia ładowane na żądanie zajmują w kontekście głównie nazwę.', nieuzywane, [...bezZer, wylacz]),
+        nieuzywane.length > 1 && el('div', {}, el('button', { type: 'button', onclick: () => pokazWylaczanie(nieuzywane) }, 'Jak wyłączyć wszystkie nieużywane')),
         czesc('Bez działającego połączenia', 'Wymagały logowania albo nie wystartowały.', wg('wymaga logowania', 'nie wystartował')),
         czesc('Używane', null, wg('używany')),
-    ];
+    ].filter(Boolean);
 }
 
 const RYSUJ = { przeglad, narzedzia, modele, sesje, skille, dostepnosc };
@@ -421,7 +503,7 @@ function rysujStopke(s) {
     $('skan').textContent = s.skan ? `Dane z ${data(s.skan.kiedy)}` : '';
     $('stopka').replaceChildren(...[
         `Okres: ${zakres(o.od, o.do)}${o.pod ? `, porównanie: ${zakres(o.pod, o.pdo)}` : ''}.`,
-        o.od < POCZATEK_DANYCH && 'Dane sprzed sierpnia 2026 są niepełne, bo część transkryptów została skasowana.',
+        o.od < PELNE_DANE_OD && 'Dane sprzed sierpnia 2026 są niepełne, bo część transkryptów została skasowana.',
         `Tokeny wyników narzędzi to szacunek: ${String(s.znaki_na_token).replace('.', ',')} znaku na token, bez obrazów.`,
         s.bez_transkryptu > 0 && `Transkrypty, których już nie ma na dysku: ${s.bez_transkryptu}. Ich liczby zostały w bazie.`,
         nieznane > 0 && `Nierozpoznane rekordy: ${nieznane} (${s.nierozpoznane.map((n) => `${n.nazwa}: ${n.ile}`).join(', ')}).`,
@@ -448,8 +530,10 @@ async function rysuj() {
 
 async function wczytajListy() {
     const p = new URLSearchParams({ wymiar: 'sesja' });
-    const [f, s] = await Promise.all([fetch('/api/filtry'), fetch(`/api/grupy?${p}`)]);
+    const [f, s, zakres] = await Promise.all([fetch('/api/filtry'), fetch(`/api/grupy?${p}`), fetch('/api/stan')]);
     listy = await f.json();
+    const { od } = await zakres.json();
+    najstarszeDane = od && new Date(od);
     etykietySesji = Object.fromEntries((await s.json()).map((w) => [w.klucz, w.nazwa]));
 }
 

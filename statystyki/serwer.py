@@ -151,6 +151,8 @@ class Obsluga(BaseHTTPRequestHandler):
                             "przed": zapytania.podsumowanie(db, poprzedni) if poprzedni else None}
                 elif nazwa == "grupy":
                     dane = zapytania.grupy(db, par.get("wymiar", [""])[0], filtr, poprzedni)
+                elif nazwa == "kroki":
+                    dane = zapytania.kroki(db, par.get("wymiar", [""])[0], filtr, poprzedni)
                 elif nazwa == "wywolania":
                     dane = zapytania.wywolania(db, filtr, par.get("sort", ["tokeny"])[0], min(liczba("limit") or 50, 500))
                 elif nazwa.startswith("wywolania/"):

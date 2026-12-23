@@ -90,6 +90,17 @@ class ZapytaniaTest(Podstawa):
         grupy = zapytania.grupy(self.db, "wzorzec", Filtr(T0, T0 + DZIEN, {"blad": ["1"]}))
         self.assertEqual([(g["klucz"], g["bledy"]) for g in grupy], [("Exit code 128 · git log", 1)])
 
+    def test_kroki_i_filtr_programu(self):
+        filtr = Filtr(T0, T0 + DZIEN)
+        krok, = zapytania.kroki(self.db, "program", filtr, Filtr(T0 - DZIEN, T0))
+        self.assertEqual((krok["klucz"], krok["wywolania"], krok["bledy"], krok["przed"]["wywolania"]), ("git log", 1, 1, 1))
+        self.assertEqual([k["klucz"] for k in zapytania.kroki(self.db, "rodzaj", filtr)], ["git i GitHub"])
+        filtr.pola["program"] = ["git log"]
+        calosc = zapytania.podsumowanie(self.db, filtr)
+        self.assertEqual((calosc["wywolania"], calosc["odpowiedzi"]), (1, 1))
+        filtr.pola = {"rodzaj": ["szukanie"]}
+        self.assertEqual(zapytania.podsumowanie(self.db, filtr)["wywolania"], 0)
+
     def test_nieuzywane_mcp(self):
         stany = {s["klucz"]: s["stan"] for s in zapytania.mcp(self.db, Filtr(T0, T0 + DZIEN))}
         self.assertEqual(stany, {"idea": "używany", "figma": "nieużywany"})
@@ -99,6 +110,8 @@ class ZapytaniaTest(Podstawa):
             zapytania.grupy(self.db, "id; DROP TABLE o", Filtr())
         with self.assertRaises(ValueError):
             zapytania.wywolania(self.db, Filtr(), "1; --", 5)
+        with self.assertRaises(ValueError):
+            zapytania.kroki(self.db, "sesja", Filtr())
 
 
 class SerwerTest(Podstawa):

@@ -10,6 +10,8 @@ import re
 from collections import Counter
 from datetime import datetime
 
+import powloka
+
 # Dłuższy odstęp to zwykle zamknięta sesja albo uśpiony komputer, a nie praca. Taki czas uznajemy za niezmierzony.
 GODZINA_MS = 3_600_000
 
@@ -26,7 +28,8 @@ UZYWANE = {"assistant", "user", "system", "attachment", "api-request-shape", "pr
 # Narzędzia, których czas to w całości czekanie na człowieka.
 CZEKAJACE = {"AskUserQuestion", "ExitPlanMode", "wait_for_messages"}
 
-Z_PODPOLECENIEM = {"git", "gh", "docker", "npm", "pnpm", "npx", "brew", "uv", "claude", "gradlew", "mvn", "kubectl"}
+# Narzędzia, które w `command` dostają polecenie powłoki.
+Z_POLECENIEM = {"Bash", "Monitor", "execute_terminal_command", "run_in_terminal"}
 PRZEDROSTEK_TYPU = b'{"type":"'
 
 
@@ -48,30 +51,8 @@ def podziel_nazwe(nazwa: str) -> tuple[str, str]:
     return "", nazwa
 
 
-def program(polecenie: str) -> str:
-    """Nazwa programu z polecenia Bash, bez argumentów (mogą zawierać dane poufne)."""
-    tekst = polecenie.strip()
-    for _ in range(4):
-        nowy = re.sub(r"^(cd\s+(\"[^\"]*\"|'[^']*'|\S+)\s*(&&|;|\n)\s*|[A-Za-z_]\w*=(\"[^\"]*\"|'[^']*'|\S*)\s+"
-                      r"|(sudo|time|nohup|exec|timeout\s+\S+)\s+|set\s+-\w+\s*(;|&&|\n)\s*|#[^\n]*\n\s*)", "", tekst)
-        if nowy == tekst:
-            break
-        tekst = nowy
-    slowa = tekst.split(None, 2)
-    if not slowa:
-        return "(puste)"
-    nazwa = slowa[0].rstrip(";").rsplit("/", 1)[-1]
-    if not re.fullmatch(r"[A-Za-z0-9_.+\-\[]{1,30}", nazwa):
-        return "(inne)"
-    if nazwa in Z_PODPOLECENIEM and len(slowa) > 1 and re.fullmatch(r"[a-z][a-z\-]{1,20}", slowa[1]):
-        return f"{nazwa} {slowa[1]}"
-    return nazwa
-
-
 def szczegol(narzedzie: str, wejscie: dict) -> str | None:
-    """Jedno słowo o tym, czego dotyczyło wywołanie: program, rozszerzenie pliku, nazwa skilla albo agenta."""
-    if narzedzie == "Bash":
-        return program(str(wejscie.get("command") or ""))
+    """Jedno słowo o tym, czego dotyczyło wywołanie: rozszerzenie pliku, nazwa skilla albo agenta."""
     if narzedzie in ("Read", "Edit", "Write", "NotebookEdit"):
         nazwa = str(wejscie.get("file_path") or wejscie.get("notebook_path") or "").rsplit("/", 1)[-1]
         rozszerzenie = nazwa.rsplit(".", 1)[-1] if "." in nazwa else ""
@@ -83,13 +64,17 @@ def szczegol(narzedzie: str, wejscie: dict) -> str | None:
     return None
 
 
-def wzorzec_bledu(narzedzie: str, dotyczy: str | None, tresc: str) -> str:
-    """Wzorzec do grupowania błędów, bez ścieżek, adresów, cytatów i liczb."""
+def kod_wyjscia(tresc: str) -> str | None:
+    kod = re.match(r"\s*Exit code (\d+)", tresc)
+    return kod.group(1) if kod else None
+
+
+def wzorzec_bledu(tresc: str, winny: str = "") -> str:
+    """Wzorzec do grupowania błędów, bez ścieżek, adresów, cytatów i liczb. `winny`: program, który zwrócił błąd."""
+    kod = kod_wyjscia(tresc)
+    if winny and kod:
+        return f"Exit code {kod} · {winny}"
     wiersz = next((w.strip() for w in tresc.splitlines() if w.strip()), "(pusty wynik)")
-    if narzedzie == "Bash":
-        kod = re.match(r"Exit code \d+", wiersz)
-        if kod:
-            return f"{kod.group(0)} · {dotyczy or '?'}"
     wiersz = re.sub(r"</?tool_use_error>", "", wiersz)
     wiersz = re.sub(r"https?://\S+", "<adres>", wiersz)
     wiersz = re.sub(r"(\"[^\"]*\"|“[^”]*”|`[^`]*`|(?<!\w)'[^']*'(?!\w))", "<…>", wiersz)
@@ -197,6 +182,8 @@ def czytaj(sciezka: str) -> dict:
                             "szczegol": szczegol(narzedzie, wejscie) if not serwer else None,
                             "zn_we": len(json.dumps(wejscie, ensure_ascii=False)), "poz_uzycia": poczatek,
                         }
+                        if narzedzie in Z_POLECENIEM and isinstance(wejscie.get("command"), str):
+                            wywolania[blok["id"]]["polecenie"] = wejscie["command"]
 
             elif typ == "user":
                 ts = na_ms(rekord.get("timestamp"))
@@ -225,9 +212,13 @@ def czytaj(sciezka: str) -> dict:
                             wyw["czas_ms"], wyw["czeka_ms"] = 0, minelo
                         elif minelo <= GODZINA_MS or wyw["narzedzie"] == "Agent":
                             wyw["czas_ms"], wyw["czeka_ms"] = minelo, 0
-                    if blok.get("is_error"):
+                    blad, winny = bool(blok.get("is_error")), ""
+                    if "polecenie" in wyw:
+                        wyw["kroki"], wyw["szczegol"], winny = powloka.rozlicz(
+                            wyw.pop("polecenie"), znaki, tekst, kod_wyjscia(tekst) if blad else None)
+                    if blad:
                         wyw["blad"] = 1
-                        wyw["wzorzec"] = wzorzec_bledu(wyw["narzedzie"], wyw["szczegol"], tekst)
+                        wyw["wzorzec"] = wzorzec_bledu(tekst, winny)
                     w_kontekscie.append(wyw)
 
             elif typ == "system":
@@ -264,6 +255,9 @@ def czytaj(sciezka: str) -> dict:
 
     for wyw in w_kontekscie:
         wyw["nr_konca"] = len(odpowiedzi)
+    for wyw in wywolania.values():
+        if "polecenie" in wyw:  # bez wyniku
+            wyw["kroki"], wyw["szczegol"], _ = powloka.rozlicz(wyw.pop("polecenie"))
     return {
         "odpowiedzi": list(odpowiedzi.values()), "wywolania": list(wywolania.values()), "polecenia": polecenia,
         "mcp": [(s, n, z) for (s, n), z in mcp.items()], "stany": sorted(stany), "nierozpoznane": dict(nierozpoznane),

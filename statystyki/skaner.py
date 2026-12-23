@@ -30,7 +30,8 @@ KOLUMNY_ODP = ("id", "nr", "ts", "katalog", "model", "effort", "skill", "plugin"
                "wyj", "czas_ms")
 KOLUMNY_WYW = ("id", "odp_id", "ts", "serwer", "narzedzie", "szczegol", "zn_we", "zn_wy", "obrazy", "czas_ms",
                "czeka_ms", "blad", "wzorzec", "poz_uzycia", "poz_wyniku", "nr_wyniku", "nr_konca")
-TABELE_PLIKU = ("odpowiedz", "wywolanie", "polecenie", "mcp_dostepne", "mcp_stan", "nierozpoznane")
+KOLUMNY_KROKU = ("wyw_id", "nr", "program", "rodzaj", "ile", "zn_programu", "zn_rodzaju", "blad")
+TABELE_PLIKU = ("odpowiedz", "wywolanie", "krok", "polecenie", "mcp_dostepne", "mcp_stan", "nierozpoznane")
 
 
 def sesja_pliku(sciezka: str) -> str:
@@ -98,6 +99,8 @@ def _zapisz_plik(db, sciezka: str, stan: os.stat_result, dane: dict) -> None:
     _wstaw(db, "odpowiedz", plik_id, KOLUMNY_ODP, ([o.get(k) for k in KOLUMNY_ODP] for o in dane["odpowiedzi"]))
     _wstaw(db, "wywolanie", plik_id, KOLUMNY_WYW,
            ([w.get(k, 0 if k == "blad" else None) for k in KOLUMNY_WYW] for w in dane["wywolania"]))
+    _wstaw(db, "krok", plik_id, KOLUMNY_KROKU,
+           ((w["id"], nr, *krok) for w in dane["wywolania"] for nr, krok in enumerate(w.get("kroki", ()))))
     _wstaw(db, "polecenie", plik_id, ("ts", "katalog", "nazwa"), dane["polecenia"])
     _wstaw(db, "mcp_dostepne", plik_id, ("serwer", "narzedzie", "znaki"), dane["mcp"])
     _wstaw(db, "mcp_stan", plik_id, ("serwer", "stan"), dane["stany"])
@@ -143,7 +146,7 @@ def _dzien(ts: int | None) -> str | None:
 
 
 def przelicz(db) -> None:
-    """Odtwarza tabele o, w, p: usuwa kopie z rozgałęzionych sesji i liczy koszt ciągniony.
+    """Odtwarza tabele o, w, k, p: usuwa kopie z rozgałęzionych sesji i liczy koszt ciągniony.
 
     Właścicielem odpowiedzi jest najstarszy istniejący plik, w którym występuje. Krotność wyniku to liczba odpowiedzi
     wygenerowanych, gdy wynik był w kontekście (do kompaktacji), zsumowana po wszystkich gałęziach.
@@ -190,6 +193,15 @@ def przelicz(db) -> None:
                           dotyczy, zn_we, zn_wy, tokeny, obrazy or 0, czas, czeka, blad, wzorzec, krotnosc,
                           tokeny * krotnosc, poz_uzycia, poz_wyniku))
     db.executemany(f"INSERT INTO w VALUES({','.join('?' * 25)})", wiersze_w)
+
+    wiersze_k = []
+    for plik_id, w_id, nr, program, rodzaj, ile, zn_programu, zn_rodzaju, blad in db.execute(
+            "SELECT plik_id, wyw_id, nr, program, rodzaj, ile, zn_programu, zn_rodzaju, blad FROM krok"):
+        wlasne, krotnosc = wywolania[w_id]
+        if wlasne[0] == plik_id:
+            tok_p, tok_r = round(zn_programu / ZNAKI_NA_TOKEN), round(zn_rodzaju / ZNAKI_NA_TOKEN)
+            wiersze_k.append((w_id, nr, program, rodzaj, ile, tok_p, tok_p * krotnosc, tok_r, tok_r * krotnosc, blad))
+    db.executemany(f"INSERT INTO k VALUES({','.join('?' * 10)})", wiersze_k)
 
     polecenia = {}
     for plik_id in kolejnosc:
